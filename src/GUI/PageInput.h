@@ -191,6 +191,7 @@ private:
 	QLabel *m_label_video_scaled_width, *m_label_video_scaled_height;
 	QSpinBox *m_spinbox_video_scaled_weight, *m_spinbox_video_scaled_height;
 	QCheckBox *m_checkbox_record_cursor;
+	QCheckBox *m_checkbox_stay_on_desktop, *m_checkbox_hide_recorder;
 
 	QCheckBox *m_checkbox_audio_enable;
 	QLabel *m_label_audio_backend;
@@ -311,6 +312,8 @@ public:
 	inline unsigned int GetVideoScaledWeight() { return m_spinbox_video_scaled_weight->value(); }
 	inline unsigned int GetVideoScaledHeight() { return m_spinbox_video_scaled_height->value(); }
 	inline bool GetVideoRecordCursor() { return m_checkbox_record_cursor->isChecked(); }
+	inline bool GetVideoStayOnDesktop() { return m_checkbox_stay_on_desktop->isChecked(); }
+	inline bool GetVideoHideRecorder() { return m_checkbox_hide_recorder->isChecked(); }
 	inline bool GetAudioEnabled() { return m_checkbox_audio_enable->isChecked(); }
 	inline enum_audio_backend GetAudioBackend() { return (enum_audio_backend) clamp(m_combobox_audio_backend->currentIndex(), 0, AUDIO_BACKEND_COUNT - 1); }
 #if SSR_USE_ALSA
@@ -356,6 +359,8 @@ public:
 	inline void SetVideoScaledWidth(unsigned int scaled_w) { m_spinbox_video_scaled_weight->setValue(scaled_w); }
 	inline void SetVideoScaledHeight(unsigned int scaled_h) { m_spinbox_video_scaled_height->setValue(scaled_h); }
 	inline void SetVideoRecordCursor(bool show) { m_checkbox_record_cursor->setChecked(show); }
+	inline void SetVideoStayOnDesktop(bool stay) { m_checkbox_stay_on_desktop->setChecked(stay); }
+	inline void SetVideoHideRecorder(bool hide) { m_checkbox_hide_recorder->setChecked(hide); }
 	inline void SetAudioEnabled(bool enable) { m_checkbox_audio_enable->setChecked(enable); }
 	inline void SetAudioBackend(enum_audio_backend backend) { m_combobox_audio_backend->setCurrentIndex(clamp((int) backend, 0, AUDIO_BACKEND_COUNT - 1)); }
 #if SSR_USE_ALSA

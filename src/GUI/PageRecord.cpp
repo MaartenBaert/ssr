@@ -588,6 +588,9 @@ void PageRecord::StartPage() {
 	m_video_scaled_width = page_input->GetVideoScaledWeight();
 	m_video_scaled_height = page_input->GetVideoScaledHeight();
 	m_video_record_cursor = page_input->GetVideoRecordCursor();
+	m_video_stay_on_desktop = page_input->GetVideoStayOnDesktop();
+	m_video_hide_recorder = page_input->GetVideoHideRecorder();
+	m_home_desktop = -1;
 
 	// get the audio input settings
 	m_audio_enabled = page_input->GetAudioEnabled();
@@ -821,6 +824,14 @@ void PageRecord::StartOutput() {
 				Logger::LogInfo("[PageRecord::StartOutput] " + tr("Output file: %1").arg(file_name));
 			}
 
+			// a new recording stays on the desktop it was started on
+			if(m_video_stay_on_desktop && m_video_backend == PageInput::VIDEO_BACKEND_X11) {
+				m_home_desktop = X11Input::CurrentDesktop();
+				Logger::LogInfo("[PageRecord::StartOutput] Staying on desktop " + QString::number(m_home_desktop + 1) + ".");
+				if(m_x11_input != NULL)
+					m_x11_input->SetHomeDesktop(m_home_desktop);
+			}
+
 			// for X11 recording, update the video size (if possible)
 			if(m_x11_input != NULL)
 				m_x11_input->GetCurrentSize(&m_video_in_width, &m_video_in_height);
@@ -903,6 +914,11 @@ void PageRecord::StopOutput(bool final) {
 		FinishOutput();
 		m_output_manager.reset();
 
+		// the next file picks its desktop again
+		m_home_desktop = -1;
+		if(m_x11_input != NULL)
+			m_x11_input->SetHomeDesktop(-1);
+
 		// change the file name
 		m_output_settings.file = QString();
 
@@ -949,7 +965,8 @@ void PageRecord::StartInput() {
 		// start the video input
 		if(m_video_backend == PageInput::VIDEO_BACKEND_X11) {
 			m_x11_input.reset(new X11Input(m_video_x, m_video_y, m_video_in_width, m_video_in_height, m_video_record_cursor,
-										   m_video_x11_area == PageInput::VIDEO_X11_AREA_CURSOR, m_video_x11_follow_fullscreen));
+										   m_video_x11_area == PageInput::VIDEO_X11_AREA_CURSOR, m_video_x11_follow_fullscreen,
+										   m_home_desktop, m_video_hide_recorder));
 			connect(m_x11_input.get(), SIGNAL(CurrentRectangleChanged()), this, SLOT(OnUpdateRecordingFrame()), Qt::QueuedConnection);
 		}
 #if SSR_USE_OPENGL_RECORDING

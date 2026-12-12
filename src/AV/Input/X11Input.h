@@ -22,6 +22,7 @@ along with SimpleScreenRecorder.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "SourceSink.h"
 #include "MutexDataPair.h"
+#include "X11DesktopCompose.h"
 
 class X11Input : public QObject, public VideoSource {
 	Q_OBJECT
@@ -40,6 +41,9 @@ private:
 private:
 	unsigned int m_x, m_y, m_width, m_height;
 	bool m_record_cursor, m_follow_cursor, m_follow_fullscreen;
+	bool m_hide_recorder;
+	std::atomic<int> m_home_desktop;
+	std::unique_ptr<X11DesktopCompose> m_compose;
 
 	std::atomic<uint32_t> m_frame_counter;
 	int64_t m_fps_last_timestamp;
@@ -65,8 +69,16 @@ private:
 	std::atomic<bool> m_should_stop, m_error_occurred;
 
 public:
-	X11Input(unsigned int x, unsigned int y, unsigned int width, unsigned int height, bool record_cursor, bool follow_cursor, bool follow_fullscreen);
+	X11Input(unsigned int x, unsigned int y, unsigned int width, unsigned int height, bool record_cursor, bool follow_cursor, bool follow_fullscreen,
+			 int home_desktop, bool hide_recorder);
 	~X11Input();
+
+	// Keeps recording this desktop when another one is shown (-1 follows the screen).
+	// This function is thread-safe.
+	inline void SetHomeDesktop(int desktop) { m_home_desktop = desktop; }
+
+	// The desktop that is on screen now, or -1.
+	static int CurrentDesktop();
 
 	// Reads the current recording rectangle.
 	// This function is thread-safe.

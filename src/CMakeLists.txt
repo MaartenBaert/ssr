@@ -54,6 +54,8 @@ set(sources
 	AV/Input/V4L2Input.h
 	AV/Input/X11Input.cpp
 	AV/Input/X11Input.h
+	AV/Input/X11DesktopCompose.cpp
+	AV/Input/X11DesktopCompose.h
 	AV/Output/AudioEncoder.cpp
 	AV/Output/AudioEncoder.h
 	AV/Output/BaseEncoder.cpp
@@ -235,6 +237,8 @@ target_link_libraries(simplescreenrecorder PRIVATE
 	${X11_Xfixes_LIB}
 	${X11_Xi_LIB}
 	${X11_Xinerama_LIB}
+	${X11_Xcomposite_LIB}
+	${X11_Xrender_LIB}
 	$<$<BOOL:${WITH_V4L2}>:${V4L2_LIBRARIES}>
 	$<$<BOOL:${WITH_PIPEWIRE}>:${PIPEWIRE_LIBRARIES}>
 	$<$<BOOL:${WITH_ALSA}>:${ALSA_LIBRARIES}>

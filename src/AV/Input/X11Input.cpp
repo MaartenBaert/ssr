@@ -31,6 +31,8 @@ along with SimpleScreenRecorder.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "X11Input.h"
 
+#include <X11/extensions/Xcomposite.h>
+
 #include "Logger.h"
 #include "AVWrapper.h"
 #include "Synchronizer.h"
@@ -161,7 +163,11 @@ static void X11ImageDrawCursor(Display* dpy, XImage* image, int recording_area_x
 
 }
 
-X11Input::X11Input(unsigned int x, unsigned int y, unsigned int width, unsigned int height, bool record_cursor, bool follow_cursor, bool follow_full_screen) {
+X11Input::X11Input(unsigned int x, unsigned int y, unsigned int width, unsigned int height, bool record_cursor, bool follow_cursor, bool follow_full_screen,
+				   int home_desktop, bool hide_recorder) {
+
+	m_home_desktop = home_desktop;
+	m_hide_recorder = hide_recorder;
 
 	m_x = x;
 	m_y = y;
@@ -219,6 +225,15 @@ X11Input::~X11Input() {
 	// free everything
 	Free();
 
+}
+
+int X11Input::CurrentDesktop() {
+	Display *display = XOpenDisplay(NULL);
+	if(display == NULL)
+		return -1;
+	int desktop = X11DesktopCompose::CurrentDesktop(display);
+	XCloseDisplay(display);
+	return desktop;
 }
 
 void X11Input::GetCurrentRectangle(unsigned int *x, unsigned int *y, unsigned int *width, unsigned int *height) {
@@ -281,6 +296,16 @@ void X11Input::Init() {
 	// this is also used by the mouse following code to make sure that the rectangle stays on the screen
 	UpdateScreenConfiguration();
 
+	// rebuilding the picture from windows needs the composite extension, 0.2 or newer
+	{
+		int event, error, major = 0, minor = 2;
+		if(XCompositeQueryExtension(m_x11_display, &event, &error) && XCompositeQueryVersion(m_x11_display, &major, &minor) && (major > 0 || minor >= 2)) {
+			m_compose.reset(new X11DesktopCompose(m_x11_display, getpid()));
+		} else {
+			Logger::LogWarning("[X11Input::Init] Warning: No composite extension, staying on a desktop is not possible.");
+		}
+	}
+
 	// initialize frame counter
 	m_frame_counter = 0;
 	m_fps_last_timestamp = hrt_time_micro();
@@ -296,6 +321,7 @@ void X11Input::Init() {
 
 void X11Input::Free() {
 	FreeImage();
+	m_compose.reset();
 	if(m_x11_display != NULL) {
 		XCloseDisplay(m_x11_display);
 		m_x11_display = NULL;
@@ -529,10 +555,20 @@ void X11Input::InputThread() {
 				}
 			}
 
-			// get the image
+			// get the image, from the screen or rebuilt from the windows
+			Drawable source = m_x11_root;
+			int source_x = grab_x, source_y = grab_y;
+			bool away = false;
+			if(m_compose != NULL) {
+				Pixmap rebuilt = m_compose->Capture(grab_x, grab_y, grab_width, grab_height, m_home_desktop, m_hide_recorder, &away);
+				if(rebuilt != None) {
+					source = rebuilt;
+					source_x = source_y = 0;
+				}
+			}
 			if(m_x11_use_shm) {
 				AllocateImage(grab_width, grab_height);
-				if(!XShmGetImage(m_x11_display, m_x11_root, m_x11_image, grab_x, grab_y, AllPlanes)) {
+				if(!XShmGetImage(m_x11_display, source, m_x11_image, source_x, source_y, AllPlanes)) {
 					Logger::LogError("[X11Input::InputThread] " + Logger::tr("Error: Can't get image (using shared memory)!\n"
 									 "    Usually this means the recording area is not completely inside the screen. Or did you change the screen resolution?"));
 					throw X11Exception();
@@ -542,13 +578,18 @@ void X11Input::InputThread() {
 					XDestroyImage(m_x11_image);
 					m_x11_image = NULL;
 				}
-				m_x11_image = XGetImage(m_x11_display, m_x11_root, grab_x, grab_y, grab_width, grab_height, AllPlanes, ZPixmap);
+				m_x11_image = XGetImage(m_x11_display, source, source_x, source_y, grab_width, grab_height, AllPlanes, ZPixmap);
 				if(m_x11_image == NULL) {
 					Logger::LogError("[X11Input::InputThread] " + Logger::tr("Error: Can't get image (not using shared memory)!\n"
 									 "    Usually this means the recording area is not completely inside the screen. Or did you change the screen resolution?"));
 					throw X11Exception();
 				}
 			}
+
+			// a picture read from the rebuilt pixmap comes without its colour layout
+			m_x11_image->red_mask = m_x11_visual->red_mask;
+			m_x11_image->green_mask = m_x11_visual->green_mask;
+			m_x11_image->blue_mask = m_x11_visual->blue_mask;
 
 			// clear the dead space
 			for(size_t i = 0; i < m_screen_dead_space.size(); ++i) {
@@ -566,7 +607,7 @@ void X11Input::InputThread() {
 			}
 
 			// draw the cursor
-			if(m_record_cursor) {
+			if(m_record_cursor && !away) { // the pointer is on another desktop
 				X11ImageDrawCursor(m_x11_display, m_x11_image, grab_x, grab_y);
 			}
 

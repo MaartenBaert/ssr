@@ -19,6 +19,12 @@ along with SimpleScreenRecorder.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "PulseAudioInput.h"
 
+#include <QProcess>
+
+#include <cerrno>
+#include <signal.h>
+#include <unistd.h>
+
 #if SSR_USE_PULSEAUDIO
 
 #include "Logger.h"
@@ -188,6 +194,50 @@ static void PulseAudioCancelOperation(pa_mainloop* mainloop, pa_operation** oper
 
 }
 
+// The mix is made by the sound server itself: a silent output that the microphone and
+// the computer's sound are both fed into. It exists only while it is being recorded.
+static QString Pactl(const QStringList& arguments) {
+	QProcess process;
+	process.start("pactl", arguments);
+	if(!process.waitForFinished(5000) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+		Logger::LogError("[PulseAudioInput] Error: pactl " + arguments.join(" ") + " failed.");
+		throw PulseAudioException();
+	}
+	return QString::fromUtf8(process.readAllStandardOutput());
+}
+
+// Each running recorder has a mix of its own, named after its process.
+static QString MixName() {
+	return "deskrecorder_mix_" + QString::number(getpid());
+}
+
+// Removes this recorder's mix, and any left over by a recorder that no longer runs.
+static void RemoveMix() {
+	try {
+		for(const QString& line : Pactl({"list", "short", "modules"}).split('\n')) {
+			int start = line.indexOf("deskrecorder_mix_");
+			if(start < 0)
+				continue;
+			QString digits;
+			for(int i = start + 17; i < line.size() && line[i].isDigit(); ++i)
+				digits += line[i];
+			pid_t owner = digits.toInt();
+			if(owner == getpid() || (owner > 0 && kill(owner, 0) != 0 && errno == ESRCH))
+				Pactl({"unload-module", line.section('\t', 0, 0)});
+		}
+	} catch(...) {
+		Logger::LogWarning("[PulseAudioInput] Warning: Could not remove the sound mix.");
+	}
+}
+
+static void CreateMix() {
+	RemoveMix();
+	QString sink = MixName();
+	Pactl({"load-module", "module-null-sink", "sink_name=" + sink, "sink_properties=device.description=DeskRecorderMix"});
+	Pactl({"load-module", "module-loopback", "source=@DEFAULT_SOURCE@", "sink=" + sink, "latency_msec=30"});
+	Pactl({"load-module", "module-loopback", "source=" + Pactl({"get-default-sink"}).trimmed() + ".monitor", "sink=" + sink, "latency_msec=30"});
+}
+
 PulseAudioInput::PulseAudioInput(const QString& source_name, unsigned int sample_rate) {
 
 	m_source_name = source_name;
@@ -199,10 +249,18 @@ PulseAudioInput::PulseAudioInput(const QString& source_name, unsigned int sample
 	m_pa_stream = NULL;
 	m_pa_period_size = 1024; // number of samples per period
 
+	m_mix = (source_name == SSR_MIX_SOURCE);
+
 	try {
+		if(m_mix) {
+			CreateMix();
+			m_source_name = MixName() + ".monitor";
+		}
 		Init();
 	} catch(...) {
 		Free();
+		if(m_mix)
+			RemoveMix();
 		throw;
 	}
 
@@ -219,6 +277,8 @@ PulseAudioInput::~PulseAudioInput() {
 
 	// free everything
 	Free();
+	if(m_mix)
+		RemoveMix();
 
 }
 

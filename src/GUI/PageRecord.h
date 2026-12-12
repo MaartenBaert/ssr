@@ -91,6 +91,8 @@ private:
 	bool m_video_scaling;
 	unsigned int m_video_scaled_width, m_video_scaled_height;
 	bool m_video_record_cursor;
+	bool m_video_stay_on_desktop, m_video_hide_recorder;
+	int m_home_desktop; // the desktop being recorded, or -1
 	bool m_audio_enabled;
 	unsigned int m_audio_channels, m_audio_sample_rate;
 	PageInput::enum_audio_backend m_audio_backend;
