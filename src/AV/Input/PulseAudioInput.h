@@ -31,6 +31,9 @@ along with SimpleScreenRecorder.  If not, see <http://www.gnu.org/licenses/>.
 #include <pulse/stream.h>
 #include <pulse/error.h>
 
+// Not a real device: records the default microphone and the computer's own sound together.
+#define SSR_MIX_SOURCE "deskrecorder-mix"
+
 class PulseAudioInput : public AudioSource {
 
 public:
@@ -44,6 +47,7 @@ private:
 
 private:
 	QString m_source_name;
+	bool m_mix;
 	unsigned int m_sample_rate, m_channels;
 
 	pa_mainloop *m_pa_mainloop;

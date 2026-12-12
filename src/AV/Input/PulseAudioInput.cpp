@@ -19,6 +19,8 @@ along with SimpleScreenRecorder.  If not, see <http://www.gnu.org/licenses/>.
 
 #include "PulseAudioInput.h"
 
+#include <QProcess>
+
 #if SSR_USE_PULSEAUDIO
 
 #include "Logger.h"
@@ -188,6 +190,36 @@ static void PulseAudioCancelOperation(pa_mainloop* mainloop, pa_operation** oper
 
 }
 
+// The mix is made by the sound server itself: a silent output that the microphone and
+// the computer's sound are both fed into. It exists only while it is being recorded.
+static QString Pactl(const QStringList& arguments) {
+	QProcess process;
+	process.start("pactl", arguments);
+	if(!process.waitForFinished(5000) || process.exitStatus() != QProcess::NormalExit || process.exitCode() != 0) {
+		Logger::LogError("[PulseAudioInput] Error: pactl " + arguments.join(" ") + " failed.");
+		throw PulseAudioException();
+	}
+	return QString::fromUtf8(process.readAllStandardOutput());
+}
+
+static void RemoveMix() {
+	try {
+		for(const QString& line : Pactl({"list", "short", "modules"}).split('\n')) {
+			if(line.contains("deskrecorder_mix"))
+				Pactl({"unload-module", line.section('\t', 0, 0)});
+		}
+	} catch(...) {
+		Logger::LogWarning("[PulseAudioInput] Warning: Could not remove the sound mix.");
+	}
+}
+
+static void CreateMix() {
+	RemoveMix(); // left over if the recorder was killed
+	Pactl({"load-module", "module-null-sink", "sink_name=deskrecorder_mix", "sink_properties=device.description=DeskRecorderMix"});
+	Pactl({"load-module", "module-loopback", "source=@DEFAULT_SOURCE@", "sink=deskrecorder_mix", "latency_msec=30"});
+	Pactl({"load-module", "module-loopback", "source=" + Pactl({"get-default-sink"}).trimmed() + ".monitor", "sink=deskrecorder_mix", "latency_msec=30"});
+}
+
 PulseAudioInput::PulseAudioInput(const QString& source_name, unsigned int sample_rate) {
 
 	m_source_name = source_name;
@@ -199,10 +231,18 @@ PulseAudioInput::PulseAudioInput(const QString& source_name, unsigned int sample
 	m_pa_stream = NULL;
 	m_pa_period_size = 1024; // number of samples per period
 
+	m_mix = (source_name == SSR_MIX_SOURCE);
+
 	try {
+		if(m_mix) {
+			CreateMix();
+			m_source_name = "deskrecorder_mix.monitor";
+		}
 		Init();
 	} catch(...) {
 		Free();
+		if(m_mix)
+			RemoveMix();
 		throw;
 	}
 
@@ -219,6 +259,8 @@ PulseAudioInput::~PulseAudioInput() {
 
 	// free everything
 	Free();
+	if(m_mix)
+		RemoveMix();
 
 }
 

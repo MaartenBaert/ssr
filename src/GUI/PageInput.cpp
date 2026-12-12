@@ -396,6 +396,10 @@ PageInput::PageInput(MainWindow* main_window)
 			m_spinbox_video_scaled_height->setRange(0, SSR_MAX_IMAGE_SIZE);
 			m_spinbox_video_scaled_height->setSizePolicy(QSizePolicy::Expanding, QSizePolicy::Fixed);
 			m_checkbox_record_cursor = new QCheckBox(tr("Record cursor"), groupbox_video);
+			m_checkbox_stay_on_desktop = new QCheckBox(tr("Stay on this desktop"), groupbox_video);
+			m_checkbox_stay_on_desktop->setToolTip(tr("Keeps recording the desktop you are on when you start the recording, even while you work on another one."));
+			m_checkbox_hide_recorder = new QCheckBox(tr("Leave this recorder out of the video"), groupbox_video);
+			m_checkbox_hide_recorder->setToolTip(tr("Records what is behind the recorder's own windows."));
 
 			connect(m_combobox_video_backend, SIGNAL(activated(int)), this, SLOT(OnUpdateVideoAreaFields()));
 #if QT_VERSION >= QT_VERSION_CHECK(6, 0, 0)
@@ -516,6 +520,8 @@ PageInput::PageInput(MainWindow* main_window)
 				layout2->addWidget(m_spinbox_video_scaled_height, 0, 3);
 			}
 			layout->addWidget(m_checkbox_record_cursor);
+			layout->addWidget(m_checkbox_stay_on_desktop);
+			layout->addWidget(m_checkbox_hide_recorder);
 		}
 		QGroupBox *groupbox_audio = new QGroupBox(tr("Audio input"), scrollarea_contents);
 		{
@@ -725,6 +731,8 @@ void PageInput::LoadProfileSettings(QSettings* settings) {
 	SetVideoScaledWidth(settings->value("input/video_scaled_width", 854).toUInt());
 	SetVideoScaledHeight(settings->value("input/video_scaled_height", 480).toUInt());
 	SetVideoRecordCursor(settings->value("input/video_record_cursor", true).toBool());
+	SetVideoStayOnDesktop(settings->value("input/video_stay_on_desktop", false).toBool());
+	SetVideoHideRecorder(settings->value("input/video_hide_recorder", false).toBool());
 	SetAudioEnabled(settings->value("input/audio_enabled", true).toBool());
 	SetAudioBackend(StringToEnum(settings->value("input/audio_backend", QString()).toString(), default_audio_backend));
 #if SSR_USE_ALSA
@@ -778,6 +786,8 @@ void PageInput::SaveProfileSettings(QSettings* settings) {
 	settings->setValue("input/video_scaled_width", GetVideoScaledWeight());
 	settings->setValue("input/video_scaled_height", GetVideoScaledHeight());
 	settings->setValue("input/video_record_cursor", GetVideoRecordCursor());
+	settings->setValue("input/video_stay_on_desktop", GetVideoStayOnDesktop());
+	settings->setValue("input/video_hide_recorder", GetVideoHideRecorder());
 	settings->setValue("input/audio_enabled", GetAudioEnabled());
 	settings->setValue("input/audio_backend", EnumToString(GetAudioBackend()));
 #if SSR_USE_ALSA
@@ -1097,6 +1107,9 @@ void PageInput::LoadPulseAudioSources() {
 		m_pulseaudio_available = true;
 	}
 	m_combobox_pulseaudio_source->clear();
+	if(!m_pulseaudio_sources[0].m_name.empty()) {
+		m_pulseaudio_sources.push_back(PulseAudioInput::Source(SSR_MIX_SOURCE, tr("Microphone + computer sound").toStdString()));
+	}
 	for(unsigned int i = 0; i < m_pulseaudio_sources.size(); ++i) {
 		QString elided = m_combobox_pulseaudio_source->fontMetrics().elidedText(QString::fromStdString(m_pulseaudio_sources[i].m_description), Qt::ElideMiddle, 400);
 		m_combobox_pulseaudio_source->addItem("\u200e" + elided + "\u200e");
@@ -1147,6 +1160,7 @@ void PageInput::OnUpdateVideoAreaFields() {
 #else
 	GroupEnabled({m_checkbox_record_cursor}, (backend == VIDEO_BACKEND_X11));
 #endif
+	GroupEnabled({m_checkbox_stay_on_desktop, m_checkbox_hide_recorder}, (backend == VIDEO_BACKEND_X11));
 	if(GetVideoBackend() == VIDEO_BACKEND_X11) {
 		switch(GetVideoX11Area()) {
 			case VIDEO_X11_AREA_SCREEN: {
