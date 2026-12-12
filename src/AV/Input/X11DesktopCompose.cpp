@@ -16,6 +16,7 @@ It is distributed WITHOUT ANY WARRANTY. See the GNU General Public License.
 
 #include <algorithm>
 #include <chrono>
+#include <fstream>
 
 // After coming back to the home desktop, keep rebuilding the picture this long, so the
 // desktop switching animation doesn't end up in the video.
@@ -86,12 +87,20 @@ static Window TopLevel(Display *display, Window window) {
 	}
 }
 
+static std::string ProgramName(unsigned long pid) {
+	std::string name;
+	std::ifstream file("/proc/" + std::to_string(pid) + "/comm");
+	std::getline(file, name);
+	return name;
+}
+
 X11DesktopCompose::X11DesktopCompose(Display *display, unsigned long own_pid) {
 	m_display = display;
 	m_root = DefaultRootWindow(display);
 	m_depth = DefaultDepth(display, DefaultScreen(display));
 	m_visual = DefaultVisual(display, DefaultScreen(display));
 	m_own_pid = own_pid;
+	m_own_name = ProgramName(own_pid);
 	m_pixmap = None;
 	m_pixmap_width = m_pixmap_height = 0;
 	m_hold_until = 0;
@@ -105,6 +114,10 @@ X11DesktopCompose::~X11DesktopCompose() {
 int X11DesktopCompose::CurrentDesktop(Display *display) {
 	std::vector<unsigned long> value = GetLongs(display, DefaultRootWindow(display), "_NET_CURRENT_DESKTOP");
 	return (value.empty())? -1 : (int) value[0];
+}
+
+bool X11DesktopCompose::IsRecorder(unsigned long pid) {
+	return pid == m_own_pid || (pid != 0 && !m_own_name.empty() && ProgramName(pid) == m_own_name);
 }
 
 std::vector<X11DesktopCompose::WindowInfo> X11DesktopCompose::ListWindows() {
@@ -165,7 +178,7 @@ std::vector<XRectangle> X11DesktopCompose::OwnRectangles(const std::vector<Windo
 	};
 
 	for(const WindowInfo &info : windows) {
-		if(info.pid == m_own_pid && !info.hidden && (info.desktop == ALL_DESKTOPS || (int) info.desktop == current))
+		if(IsRecorder(info.pid) && !info.hidden && (info.desktop == ALL_DESKTOPS || (int) info.desktop == current))
 			add(info.frame, SHADOW_MARGIN);
 	}
 
@@ -178,7 +191,7 @@ std::vector<XRectangle> X11DesktopCompose::OwnRectangles(const std::vector<Windo
 			if(!XGetWindowAttributes(m_display, children[i], &attributes) || !attributes.override_redirect || attributes.map_state != IsViewable)
 				continue;
 			std::vector<unsigned long> pid = GetLongs(m_display, children[i], "_NET_WM_PID");
-			if(!pid.empty() && pid[0] == m_own_pid)
+			if(!pid.empty() && IsRecorder(pid[0]))
 				add(children[i], 0);
 		}
 		XFree(children);
@@ -293,7 +306,7 @@ Pixmap X11DesktopCompose::Capture(int x, int y, unsigned int width, unsigned int
 
 	PaintBackground(target, x, y, width, height);
 	for(const WindowInfo &info : windows) {
-		if(info.hidden || (hide_own && info.pid == m_own_pid))
+		if(info.hidden || (hide_own && IsRecorder(info.pid)))
 			continue;
 		if(info.desktop != ALL_DESKTOPS && (int) info.desktop != desktop)
 			continue;
@@ -310,7 +323,7 @@ Pixmap X11DesktopCompose::Capture(int x, int y, unsigned int width, unsigned int
 				if(!XGetWindowAttributes(m_display, children[i], &attributes) || !attributes.override_redirect || attributes.map_state != IsViewable)
 					continue;
 				std::vector<unsigned long> pid = GetLongs(m_display, children[i], "_NET_WM_PID");
-				if(pid.empty() || pid[0] != m_own_pid)
+				if(pid.empty() || !IsRecorder(pid[0]))
 					PaintWindow(target, children[i], None, x, y);
 			}
 			XFree(children);

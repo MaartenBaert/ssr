@@ -12,6 +12,7 @@ It is distributed WITHOUT ANY WARRANTY. See the GNU General Public License.
 #include <X11/Xlib.h>
 #include <X11/extensions/Xrender.h>
 
+#include <string>
 #include <vector>
 
 /*
@@ -39,6 +40,7 @@ private:
 	int m_depth;
 	Visual *m_visual;
 	unsigned long m_own_pid;
+	std::string m_own_name; // the program name, to know other copies of this recorder
 	Pixmap m_pixmap;
 	unsigned int m_pixmap_width, m_pixmap_height;
 	long long m_hold_until;
@@ -53,11 +55,12 @@ public:
 	// Returns a pixmap of size width x height holding the picture for the given screen
 	// rectangle, or None if the screen itself can be captured as it is.
 	// home_desktop: the desktop to stay on, or -1 to follow what is on screen.
-	// hide_own: leave the windows of own_pid out of the picture.
+	// hide_own: leave the windows of this recorder, and of other copies of it, out of the picture.
 	// away: set to true if the home desktop is not the one on screen.
 	Pixmap Capture(int x, int y, unsigned int width, unsigned int height, int home_desktop, bool hide_own, bool *away);
 
 private:
+	bool IsRecorder(unsigned long pid);
 	std::vector<WindowInfo> ListWindows();
 	std::vector<XRectangle> OwnRectangles(const std::vector<WindowInfo> &windows, int current, int x, int y, unsigned int width, unsigned int height);
 	void PaintBackground(Picture target, int x, int y, unsigned int width, unsigned int height);

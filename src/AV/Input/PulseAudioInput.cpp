@@ -21,6 +21,10 @@ along with SimpleScreenRecorder.  If not, see <http://www.gnu.org/licenses/>.
 
 #include <QProcess>
 
+#include <cerrno>
+#include <signal.h>
+#include <unistd.h>
+
 #if SSR_USE_PULSEAUDIO
 
 #include "Logger.h"
@@ -202,10 +206,23 @@ static QString Pactl(const QStringList& arguments) {
 	return QString::fromUtf8(process.readAllStandardOutput());
 }
 
+// Each running recorder has a mix of its own, named after its process.
+static QString MixName() {
+	return "deskrecorder_mix_" + QString::number(getpid());
+}
+
+// Removes this recorder's mix, and any left over by a recorder that no longer runs.
 static void RemoveMix() {
 	try {
 		for(const QString& line : Pactl({"list", "short", "modules"}).split('\n')) {
-			if(line.contains("deskrecorder_mix"))
+			int start = line.indexOf("deskrecorder_mix_");
+			if(start < 0)
+				continue;
+			QString digits;
+			for(int i = start + 17; i < line.size() && line[i].isDigit(); ++i)
+				digits += line[i];
+			pid_t owner = digits.toInt();
+			if(owner == getpid() || (owner > 0 && kill(owner, 0) != 0 && errno == ESRCH))
 				Pactl({"unload-module", line.section('\t', 0, 0)});
 		}
 	} catch(...) {
@@ -214,10 +231,11 @@ static void RemoveMix() {
 }
 
 static void CreateMix() {
-	RemoveMix(); // left over if the recorder was killed
-	Pactl({"load-module", "module-null-sink", "sink_name=deskrecorder_mix", "sink_properties=device.description=DeskRecorderMix"});
-	Pactl({"load-module", "module-loopback", "source=@DEFAULT_SOURCE@", "sink=deskrecorder_mix", "latency_msec=30"});
-	Pactl({"load-module", "module-loopback", "source=" + Pactl({"get-default-sink"}).trimmed() + ".monitor", "sink=deskrecorder_mix", "latency_msec=30"});
+	RemoveMix();
+	QString sink = MixName();
+	Pactl({"load-module", "module-null-sink", "sink_name=" + sink, "sink_properties=device.description=DeskRecorderMix"});
+	Pactl({"load-module", "module-loopback", "source=@DEFAULT_SOURCE@", "sink=" + sink, "latency_msec=30"});
+	Pactl({"load-module", "module-loopback", "source=" + Pactl({"get-default-sink"}).trimmed() + ".monitor", "sink=" + sink, "latency_msec=30"});
 }
 
 PulseAudioInput::PulseAudioInput(const QString& source_name, unsigned int sample_rate) {
@@ -236,7 +254,7 @@ PulseAudioInput::PulseAudioInput(const QString& source_name, unsigned int sample
 	try {
 		if(m_mix) {
 			CreateMix();
-			m_source_name = "deskrecorder_mix.monitor";
+			m_source_name = MixName() + ".monitor";
 		}
 		Init();
 	} catch(...) {
